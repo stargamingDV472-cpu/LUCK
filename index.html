@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>TRY YOUR LUCK</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      margin: 5vh 0;
+      min-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+      color: white;
+      padding: 5vw;
+      font-size: 4vw;
+    }
+
+    #rkLogo { width: 25vw; margin-bottom: 3vh; border-radius: 12px; }
+    h1 { font-size: 6vw; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3vw;
+      max-width: 90vw;
+      width: 100%;
+      margin-top: 5vh;
+    }
+
+    .grid button {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      font-size: 5vw;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(145deg, #1e3c72, #2a5298);
+      color: #fff;
+      box-shadow: 2vw 2vw 4vw #0d1b2a, -2vw -2vw 4vw #3a506b;
+      transition: transform 0.2s ease;
+    }
+    .grid button:active { transform: scale(0.95); }
+
+    #result { margin-top: 3vh; font-size: 4vw; }
+    #playAgain, #showLeaderboard {
+      width: 100%;
+      font-size: 4vw;
+      padding: 2vh;
+      margin-top: 3vh;
+      border: none;
+      border-radius: 15px;
+      cursor: pointer;
+    }
+
+    #playAgain { background: linear-gradient(145deg, #ff512f, #dd2476); color: white; display: none; }
+    #showLeaderboard { background: linear-gradient(145deg, #00c6ff, #0072ff); color: white; display: none; }
+
+    #leaderboardOverlay {
+      position: fixed; top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.6);
+      display: none; justify-content: center; align-items: center;
+      z-index: 1000;
+    }
+
+    #leaderboardPopup {
+      background: linear-gradient(145deg, #1f1c2c, #928dab);
+      padding: 5vw;
+      border-radius: 15px;
+      width: 90%;
+      box-shadow: 0 0 20px #00c6ff, 0 0 40px #0072ff;
+      color: white; text-align: center;
+      backdrop-filter: blur(10px);
+    }
+
+    #leaderboardPopup table { width: 100%; border-collapse: collapse; color: white; }
+    #leaderboardPopup th, #leaderboardPopup td {
+      font-size: 3.5vw; padding: 2vw;
+      border-bottom: 1px solid rgba(255,255,255,0.3);
+    }
+    #closeLeaderboard {
+  font-size: 5vw;       /* Bigger text */
+  padding: 3vh 6vh;     /* More padding for size */
+  border-radius: 12px;  /* Rounded corners */
+  background: linear-gradient(145deg, #ff512f, #dd2476);
+  color: white;
+  border: none;
+  cursor: pointer;
+  margin-top: 3vh;
+}
+  </style>
+</head>
+<body>
+  <img id="rkLogo" src="rk-games-logo.png" alt="RK Games Logo">
+  <h1>TRY YOUR LUCK</h1>
+
+  <div id="nameInputContainer">
+    <input type="text" id="playerName" placeholder="Enter your name" style="padding:2vh; border-radius:5px; font-size:4vw;">
+    <button onclick="startGame()" style="padding:2vh 4vh; border-radius:5px; font-size:4vw;">Start Game</button>
+  </div>
+
+  <div class="grid" id="grid" style="display:none;"></div>
+  <div id="result"></div>
+  <button id="playAgain">Play Again</button>
+  <button id="showLeaderboard">Show Leaderboard</button>
+
+  <div id="leaderboardOverlay">
+    <div id="leaderboardPopup">
+      <h2>Leaderboard <span id="resetTimer"></span></h2>
+      <table>
+        <thead><tr><th>Name</th><th>Attempts</th><th>Total Score</th><th>Best Score</th></tr></thead>
+        <tbody id="leaderboardBody"></tbody>
+      </table>
+      <button id="closeLeaderboard" onclick="closeLeaderboard()">Close</button>
+    </div>
+  </div>
+  <script>
+    let totalScore = 0;
+    let jackpotIndex;
+    let playerName = "";
+    let leaderboard = JSON.parse(localStorage.getItem("leaderboard")) || {};
+    let resetInterval = 7 * 24 * 60 * 60 * 1000; // 7 days
+    let nextResetTime = localStorage.getItem("nextResetTime");
+
+    if (!nextResetTime) {
+      nextResetTime = Date.now() + resetInterval;
+      localStorage.setItem("nextResetTime", nextResetTime);
+    } else {
+      nextResetTime = parseInt(nextResetTime, 10);
+    }
+
+    function startGame() {
+      playerName = document.getElementById("playerName").value.trim().toUpperCase();
+      if (!playerName) { alert("Please enter your name!"); return; }
+      document.getElementById("nameInputContainer").style.display = "none";
+      document.getElementById("grid").style.display = "grid";
+      document.getElementById("showLeaderboard").style.display = "inline-block";
+      createGrid();
+    }
+
+    function createGrid() {
+      const grid = document.getElementById("grid");
+      grid.innerHTML = "";
+      totalScore = 0;
+      document.getElementById("result").textContent = "";
+      document.getElementById("playAgain").style.display = "none";
+
+      const numbers = [];
+      for (let i = 1; i < 9; i++) numbers.push(i);
+      numbers.sort(() => Math.random() - 0.5);
+
+      jackpotIndex = Math.floor(Math.random() * 9);
+
+      for (let i = 0; i < 9; i++) {
+        const btn = document.createElement("button");
+        if (i === jackpotIndex) {
+          btn.onclick = () => revealJackpot(btn);
+        } else {
+          const num = numbers.pop();
+          btn.onclick = () => revealNumber(btn, num);
+        }
+        grid.appendChild(btn);
+      }
+    }
+
+    function revealNumber(button, number) {
+      button.textContent = number;
+      button.disabled = true;
+      totalScore += number;
+      document.getElementById("result").textContent = "Current score: " + totalScore;
+    }
+
+    function revealJackpot(button) {
+      button.textContent = "$";
+      button.style.color = "yellow";
+      button.disabled = true;
+      document.getElementById("result").textContent =
+        "Your total score is: " + totalScore + ". You hit the jackpot!";
+      disableAllButtons();
+      document.getElementById("playAgain").style.display = "inline-block";
+      saveScore();
+    }
+
+    function disableAllButtons() {
+      document.querySelectorAll("#grid button").forEach(btn => btn.disabled = true);
+    }
+
+    function saveScore() {
+      if (!leaderboard[playerName]) {
+        leaderboard[playerName] = { attempts: 0, score: 0, best: 0 };
+      }
+      leaderboard[playerName].attempts += 1;
+      leaderboard[playerName].score += totalScore;
+      if (totalScore > leaderboard[playerName].best) {
+        leaderboard[playerName].best = totalScore;
+      }
+      localStorage.setItem("leaderboard", JSON.stringify(leaderboard));
+    }
+    function updateLeaderboard() {
+      leaderboard = JSON.parse(localStorage.getItem("leaderboard")) || {};
+      const body = document.getElementById("leaderboardBody");
+      body.innerHTML = "";
+      const sorted = Object.entries(leaderboard).sort((a, b) => b[1].score - a[1].score);
+      sorted.forEach(([name, data]) => {
+        const row = document.createElement("tr");
+        row.innerHTML = `<td>${name}</td><td>${data.attempts}</td><td>${data.score}</td><td>${data.best}</td>`;
+        body.appendChild(row);
+      });
+    }
+
+    document.getElementById("showLeaderboard").onclick = function() {
+      updateLeaderboard();
+      document.getElementById("leaderboardOverlay").style.display = "flex";
+    };
+
+    function closeLeaderboard() {
+      document.getElementById("leaderboardOverlay").style.display = "none";
+    }
+// Close leaderboard when clicking outside the popup
+document.getElementById("leaderboardOverlay").addEventListener("click", function(e) {
+  if (e.target === this) {  // Only if clicking on the overlay background
+    closeLeaderboard();
+  }
+});
+    // Reset leaderboard every 7 days
+    setInterval(() => {
+      if (Date.now() >= nextResetTime) {
+        localStorage.removeItem("leaderboard");
+        leaderboard = {};
+        nextResetTime = Date.now() + resetInterval;
+        localStorage.setItem("nextResetTime", nextResetTime);
+        updateLeaderboard();
+        alert("Leaderboard has been reset!");
+      }
+    }, 1000);
+
+    // Countdown timer display
+    setInterval(() => {
+      let remaining = nextResetTime - Date.now();
+      if (remaining < 0) remaining = 0;
+
+      let days = Math.floor(remaining / (1000 * 60 * 60 * 24));
+      let hours = Math.floor((remaining % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+      let minutes = Math.floor((remaining % (1000 * 60 * 60)) / (1000 * 60));
+      let seconds = Math.floor((remaining % (1000 * 60)) / 1000);
+
+      document.getElementById("resetTimer").textContent =
+        `(Resets in ${days}d ${hours}h ${minutes}m ${seconds}s)`;
+    }, 1000);
+
+    // Play again button
+    document.getElementById("playAgain").onclick = createGrid;
+  </script>
+</body>
+</html>
